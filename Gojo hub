@@ -1,0 +1,177 @@
+local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"))()
+
+-- Global Variables untuk Fitur Cheat
+getgenv().SilentAim = false
+getgenv().ESP = false
+getgenv().Noclip = false
+
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+local RunService = game:GetService("RunService")
+
+-- 1. Membuat Window Utama (Ikon tepi judul menggunakan ID dari gambar)
+local Window = WindUI:CreateWindow({
+    Title = "Gojo Hub",
+    Icon = "rbxassetid://17548129841", -- ID dari gambar 1000022757.jpg
+    Author = "Raykal",
+    Folder = "WindUI_Config",
+    Size = UDim2.fromOffset(580, 460),
+    Transparent = true,
+    Theme = "Dark",
+})
+
+-- 2. Modifikasi Background & Ikon Drag menggunakan ID Baru
+pcall(function()
+    task.spawn(function()
+        local CoreGui = game:GetService("CoreGui")
+        local ScreenGui = CoreGui:FindFirstChild("WindUI") or CoreGui:WaitForChild("WindUI", 5)
+        
+        if ScreenGui then
+            -- Set Background Window Utama
+            local MainFrame = ScreenGui:FindFirstChild("Main") or ScreenGui:FindFirstChild("MainFrame") or ScreenGui:GetChildren()[1]
+            if MainFrame and MainFrame:IsA("GuiObject") then
+                -- Membuat ImageLabel baru untuk background custom jika belum ada
+                local bgImage = MainFrame:FindFirstChild("CustomBackground")
+                if not bgImage then
+                    bgImage = Instance.new("ImageLabel")
+                    bgImage.Name = "CustomBackground"
+                    bgImage.Size = UDim2.fromScale(1, 1)
+                    bgImage.ZIndex = 0 -- Berada di paling belakang komponen UI
+                    bgImage.BackgroundTransparency = 1
+                    bgImage.ImageTransparency = 0.85 -- Transparansi agar teks menu tetap terbaca jelas
+                    bgImage.ScaleType = Enum.ScaleType.Crop
+                    bgImage.Parent = MainFrame
+                end
+                bgImage.Image = "rbxassetid://17548129841"
+            end
+
+            -- Mengubah ikon drag/resize di pojok kanan bawah
+            for _, v in pairs(ScreenGui:GetDescendants()) do
+                if v:IsA("ImageLabel") and (string.find(v.Name:lower(), "resize") or string.find(v.Image:lower(), "resize") or v.AnchorPoint == Vector2.new(1, 1)) then
+                    v.Image = "rbxassetid://17548129841"
+                    v.ImageColor3 = Color3.fromRGB(255, 255, 255)
+                end
+            end
+        end
+    end)
+end)
+
+-- 3. Membuat Tab Menu
+local CombatTab = Window:Tab({ Title = "Combat", Icon = "crosshair" })
+local VisualTab = Window:Tab({ Title = "Visuals", Icon = "eye" })
+local MovementTab = Window:Tab({ Title = "Movement", Icon = "zap" })
+
+-- ==================== [ LOGIKA FITUR CHEAT ] ====================
+
+-- [ Fungsi Silent Aim: Cari Player Terdekat dari Cursor ]
+local function getClosestPlayer()
+    local closestPlayer = nil
+    local shortestDistance = math.huge
+
+    for _, v in pairs(Players:GetPlayers()) do
+        if v ~= LocalPlayer and v.Character and v.Character:FindFirstChild("HumanoidRootPart") and v.Character:FindFirstChild("Humanoid") and v.Character.Humanoid.Health > 0 then
+            local pos, onScreen = Camera:WorldToViewportPoint(v.Character.HumanoidRootPart.Position)
+            if onScreen then
+                local distance = (Vector2.new(pos.X, pos.Y) - Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)).Magnitude
+                if distance < shortestDistance then
+                    closestPlayer = v
+                    shortestDistance = distance
+                end
+            end
+        end
+    end
+    return closestPlayer
+end
+
+-- [ Metatable Hooking untuk Silent Aim (Anti-Detect) ]
+local oldNamecall
+oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+    local method = getnamecallmethod()
+    local args = {...}
+
+    if getgenv().SilentAim and method == "FireServer" and tostring(self) == "MainEvent" or method == "FindPartOnRayWithIgnoreList" then
+        local target = getClosestPlayer()
+        if target and target.Character and target.Character:FindFirstChild("Head") then
+            if args[1] == "UpdateMousePos" then
+                args[2] = target.Character.Head.Position
+                return oldNamecall(self, unpack(args))
+            end
+        end
+    end
+    return oldNamecall(self, ...)
+end)
+
+-- [ Fungsi ESP All Players (Auto-Refresh Player Baru Join) ]
+local function createESP(player)
+    if player == LocalPlayer then return end
+
+    local function applyESP(character)
+        local root = character:WaitForChild("HumanoidRootPart", 5)
+        if not root then return end
+
+        if character:FindFirstChild("ESPHighlight") then return end
+
+        local highlight = Instance.new("Highlight")
+        highlight.Name = "ESPHighlight"
+        highlight.FillColor = Color3.fromRGB(255, 0, 0)
+        highlight.FillTransparency = 0.5
+        highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+        highlight.OutlineTransparency = 0
+        highlight.Adornee = character
+        highlight.Parent = character
+        highlight.Enabled = getgenv().ESP
+    end
+
+    if player.Character then applyESP(player.Character) end
+    player.CharacterAdded:Connect(applyESP)
+end
+
+for _, p in pairs(Players:GetPlayers()) do createESP(p) end
+Players.PlayerAdded:Connect(createESP)
+
+-- [ Fungsi Noclip (Tembus Tembok) ]
+RunService.Stepped:Connect(function()
+    if getgenv().Noclip and LocalPlayer.Character then
+        for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
+            if part:IsA("BasePart") and part.CanCollide then
+                part.CanCollide = false
+            end
+        end
+    end
+end)
+
+-- ==================== [ INTERFACE UI / TOGGLES ] ====================
+
+-- Tombol Silent Aim di Tab Combat
+CombatTab:Toggle({
+    Title = "Silent Aim (Undetected)",
+    Value = false,
+    Callback = function(state)
+        getgenv().SilentAim = state
+    end
+})
+
+-- Tombol ESP di Tab Visuals
+VisualTab:Toggle({
+    Title = "ESP All Players",
+    Value = false,
+    Callback = function(state)
+        getgenv().ESP = state
+        for _, p in pairs(Players:GetPlayers()) do
+            if p.Character and p.Character:FindFirstChild("ESPHighlight") then
+                p.Character.ESPHighlight.Enabled = state
+            end
+        end
+    end
+})
+
+-- Tombol Noclip di Tab Movement
+MovementTab:Toggle({
+    Title = "Noclip (Tembus Tembok)",
+    Value = false,
+    Callback = function(state)
+        getgenv().Noclip = state
+    end
+})
+
